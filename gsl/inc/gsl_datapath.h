@@ -166,7 +166,7 @@ struct gsl_data_path_info {
 
 	bool_t is_shmem_supported;
 
-        uint32_t module_id;
+	uint32_t module_id;
 };
 
 /**
@@ -359,11 +359,15 @@ int32_t gsl_wait_for_all_buffs_to_be_avail(struct gsl_data_path_info *dp_info);
 int32_t gsl_dp_queue_read_buffers_to_spf(struct gsl_data_path_info *dp_info);
 
 /**
- * \brief handle HPCM host buffer done event from SPF
+ * \brief handles hpcm buff handling on read/write datapath
+ *
+ * \param[in] datapath: pointer to datapath
+ * \param[in] cb: client callback registered with GSL
+ * \param[in] client_data: pointer to payload for client callback
+ * \param[in] payload: hpcm payload
  */
-struct gsl_graph;
-void gsl_handle_hpcm_buff_done(struct gsl_graph *graph, gpr_packet_t *packet,
-	void *payload);
+void gsl_handle_hpcm_buff_done(struct gsl_data_path_info *datapath,
+	gsl_cb_func_ptr cb, void *client_data, void *payload);
 
 #ifdef __cplusplus
 }  /* extern "C" */
