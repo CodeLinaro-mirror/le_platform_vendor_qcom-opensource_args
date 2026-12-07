@@ -266,6 +266,8 @@ static uint32_t gsl_gpr_callback(gpr_packet_t *packet, void *cb_data)
 	struct spf_cmd_basic_rsp *basic_rsp;
 	struct gsl_event_cb_params ev;
 	struct apm_module_event_t *module_ev;
+	struct event_id_hpcm_host_buf_done_t *buf_done;
+	struct gsl_data_path_info *dp_info;
 	uint32_t rc = AR_EOK, gpr_rc = AR_EOK;
 
 	graph = (struct gsl_graph *)cb_data;
@@ -364,7 +366,16 @@ static uint32_t gsl_gpr_callback(gpr_packet_t *packet, void *cb_data)
 			sizeof(struct apm_module_event_t));
 		if (EVENT_ID_HPCM_HOST_BUF_DONE == module_ev->event_id){
 			GSL_DBG("EVENT_ID_HPCM_HOST_BUF_DONE event received \n");
-			gsl_handle_hpcm_buff_done(graph, packet, ev.event_payload);
+			dp_info = NULL;
+			buf_done =
+				(struct event_id_hpcm_host_buf_done_t *)ev.event_payload;
+			if (buf_done->mask & (GSL_DATA_DIR_READ+1)) {
+				dp_info = &graph->read_info;
+			} else if (buf_done->mask & (GSL_DATA_DIR_WRITE+1)) {
+				dp_info = &graph->write_info;
+			}
+			gsl_handle_hpcm_buff_done(dp_info, graph->cb,
+				graph->client_data, ev.event_payload);
 		} else {
 			graph->cb(&ev, graph->client_data);
 		}

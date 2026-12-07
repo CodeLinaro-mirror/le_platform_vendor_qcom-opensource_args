@@ -510,7 +510,8 @@ static uint32_t gsl_hpcm_get_buff_idx(uint32_t buff_addr_lsw, uint32_t buff_addr
 }
 
 
-void gsl_handle_hpcm_buff_done(struct gsl_graph *graph, gpr_packet_t *packet, void *payload)
+void gsl_handle_hpcm_buff_done(struct gsl_data_path_info *datapath,
+	gsl_cb_func_ptr cb, void *client_data, void *payload)
 {
 	struct event_id_hpcm_host_buf_done_t *buf_done = (struct event_id_hpcm_host_buf_done_t *)payload;
 	struct gsl_data_path_info *dp_info = NULL;
@@ -520,15 +521,20 @@ void gsl_handle_hpcm_buff_done(struct gsl_graph *graph, gpr_packet_t *packet, vo
 	struct gsl_event_read_write_done_payload rw_done_payload;
 	uint64_t pa, offset;
 	struct gsl_event_cb_params ev;
-	uint32_t mask;
 
-	//buff_idx = packet->token;
 	GSL_VERBOSE("HPCM Buf Done: mask %d num_buffers %d", buf_done->mask, buf_done->num_buffers);
 	if (buf_done->mask & (GSL_DATA_DIR_READ+1)) {
-		buff_idx = gsl_hpcm_get_buff_idx(buf_done->rd_buff_addr_lsw, buf_done->rd_buff_addr_msw, &graph->read_info.buff_list[0], graph->read_info.config.num_buffs);
+		buff_idx = gsl_hpcm_get_buff_idx(buf_done->rd_buff_addr_lsw,
+				buf_done->rd_buff_addr_msw,
+				&datapath->buff_list[0],
+				datapath->config.num_buffs);
+		if (buff_idx == datapath->config.num_buffs) {
+			GSL_ERR("HPCM: read buffer address not found in buff_list");
+			goto exit;
+		}
 
 		/* read case */
-		dp_info = &graph->read_info;
+		dp_info = datapath;
 		gsl_buff = &dp_info->buff_list[buff_idx];
 		ev.event_id = GSL_EVENT_ID_READ_DONE;
 		status = buf_done->mask & (1 << 3);
@@ -545,10 +551,17 @@ void gsl_handle_hpcm_buff_done(struct gsl_graph *graph, gpr_packet_t *packet, vo
 		GSL_VERBOSE("HPCM Read_Done buf idx %d, size_from_spf %d", buff_idx, gsl_buff->size_from_spf);
 		GSL_VERBOSE("rd_lsw 0x%lX rd_msw 0x%lX rd_size %d ", buf_done->rd_buff_addr_lsw, buf_done->rd_buff_addr_msw, buf_done->rd_buff_size);
 	} else if (buf_done->mask & (GSL_DATA_DIR_WRITE+1)) {
-		buff_idx = gsl_hpcm_get_buff_idx(buf_done->wr_buff_addr_lsw, buf_done->wr_buff_addr_msw, &graph->write_info.buff_list[0], graph->write_info.config.num_buffs);
+		buff_idx = gsl_hpcm_get_buff_idx(buf_done->wr_buff_addr_lsw,
+				buf_done->wr_buff_addr_msw,
+				&datapath->buff_list[0],
+				datapath->config.num_buffs);
+		if (buff_idx == datapath->config.num_buffs) {
+			GSL_ERR("HPCM: write buffer address not found in buff_list");
+			goto exit;
+		}
 
 		/* write case */
-		dp_info = &graph->write_info;
+		dp_info = datapath;
 		gsl_buff = &dp_info->buff_list[buff_idx];
 		ev.event_id = GSL_EVENT_ID_WRITE_DONE;
 		status = buf_done->mask & (1 << 4);
@@ -560,8 +573,10 @@ void gsl_handle_hpcm_buff_done(struct gsl_graph *graph, gpr_packet_t *packet, vo
 		GSL_VERBOSE("wr_lsw 0x%lX wr_msw 0x%lX wr_size %d ", buf_done->wr_buff_addr_lsw, buf_done->wr_buff_addr_msw, buf_done->wr_buff_size);
 		if (buf_done->wr_buff_size == 0)
 			goto exit;
-	} else if (buf_done->mask & (4)) {
-		GSL_ERR("SPF_HOST_PCM_TIMETICK num_buffers %d ", buf_done->num_buffers);
+	} else {
+		if (buf_done->mask & (4)) {
+			GSL_ERR("SPF_HOST_PCM_TIMETICK num_buffers %d ", buf_done->num_buffers);
+		}
 		goto exit;
 	}
 
@@ -582,8 +597,8 @@ void gsl_handle_hpcm_buff_done(struct gsl_graph *graph, gpr_packet_t *packet, vo
 		ev.event_payload = NULL;
 		ev.event_payload_size = 0;
 		ev.source_module_id = GSL_EVENT_SRC_MODULE_ID_GSL;
- 		if (graph->cb)
-			graph->cb(&ev, graph->client_data);
+		if (cb)
+			cb(&ev, client_data);
 
 		/*
 		 * below signal set is needed during close as gsl_graph_close waits for
@@ -605,8 +620,8 @@ void gsl_handle_hpcm_buff_done(struct gsl_graph *graph, gpr_packet_t *packet, vo
 		ev.event_payload_size =
 			sizeof(struct gsl_event_read_write_done_payload);
 		ev.source_module_id = GSL_EVENT_SRC_MODULE_ID_GSL;
- 		if (graph->cb)
-			graph->cb(&ev, graph->client_data);
+		if (cb)
+			cb(&ev, client_data);
 	}
 exit:
 	return;
@@ -645,7 +660,7 @@ exit:
 	return gsl_md_buff;
 }
 
-int32_t gsl_hpcm_data_buf_cfg(struct gsl_data_path_info *dp_info,
+static int32_t gsl_hpcm_data_buf_cfg(struct gsl_data_path_info *dp_info,
 	struct gsl_buff_internal *buff, uintptr_t offset,
 	uint32_t size, uint32_t buff_idx, uint32_t flags, uint64_t timestamp)
 {
